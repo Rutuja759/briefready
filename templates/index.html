@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BriefReady</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1c2430;--muted:#5b6575;--line:#d5dae1;--accent:#1f4e79;--ok:#1b6b3a;--warn:#8a5a00;--miss:#8b1e2d}
+@media(prefers-color-scheme:dark){:root{--bg:#12161c;--card:#1b212a;--ink:#e8ecf1;--muted:#9aa6b6;--line:#2f3945;--accent:#7fb2e5;--ok:#6fcf97;--warn:#f2c46d;--miss:#f08a96}}
+*{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+main{max-width:1100px;margin:0 auto;padding:20px}
+h1{margin:0 0 4px;font-size:1.6rem}h2{font-size:1.1rem;margin:0 0 8px}
+.sub,.note{color:var(--muted);font-size:.9rem}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}
+@media(max-width:800px){.grid{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px}
+textarea{width:100%;min-height:150px;padding:10px;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;resize:vertical}
+button{font:inherit;padding:9px 16px;border-radius:6px;border:1px solid var(--accent);background:var(--accent);color:#fff;cursor:pointer}
+button.alt{background:transparent;color:var(--accent)}
+@media(prefers-color-scheme:dark){button{color:#10161d}button.alt{color:var(--accent)}}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.item{border-left:4px solid var(--line);padding:6px 10px;margin:8px 0;background:var(--bg);border-radius:0 6px 6px 0}
+.item b.tag{display:inline-block;margin-right:6px}
+.Confirmed{border-color:var(--ok)}.Confirmed b.tag{color:var(--ok)}
+.Unclear{border-color:var(--warn)}.Unclear b.tag{color:var(--warn)}
+.Missing{border-color:var(--miss)}.Missing b.tag{color:var(--miss)}
+.quote{color:var(--muted);font-style:italic;display:block}
+#err{color:var(--miss);margin-top:8px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1>BriefReady</h1>
+<p class="sub">Paste a client's project request. See what is confirmed, what is unclear and what is missing, then edit the draft brief and copy the questions.</p>
+<div class="card">
+<label for="req"><b>Client request</b></label>
+<textarea id="req" maxlength="{{ max_len }}" placeholder='Example: "Build a modern website quickly for my clothing store"'></textarea>
+<div class="row"><button id="go">Review request</button><button class="alt" id="ex">Use an example</button><span id="busy" class="note"></span></div>
+<p class="note">Privacy: your text is not stored by this site, but it is sent to Google's Gemini API for analysis. Do not paste confidential or personal data.</p>
+<div id="err" role="alert"></div>
+</div>
+<div id="out" hidden>
+<div class="grid">
+<div class="card"><h2>Original request</h2><div id="orig"></div></div>
+<div class="card"><h2>Review</h2><div id="review"></div></div>
+</div>
+<div class="card" style="margin-top:16px"><h2>Draft brief (editable)</h2><textarea id="brief" style="min-height:260px"></textarea><div class="row"><button data-copy="brief">Copy brief</button></div></div>
+<div class="grid">
+<div class="card"><h2>Deliverables checklist (editable)</h2><textarea id="check"></textarea><div class="row"><button data-copy="check">Copy checklist</button></div></div>
+<div class="card"><h2>Questions for the client (editable)</h2><textarea id="qs"></textarea><div class="row"><button data-copy="qs">Copy questions</button></div></div>
+</div>
+</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e}
+function add(parent,label,point,quote,extra){
+  const d=el('div','item '+label);d.append(el('b','tag',label),el('span','',point));
+  if(quote)d.append(el('span','quote','Quote: "'+quote+'"'));
+  if(extra)d.append(el('span','quote',extra));parent.append(d)}
+$('ex').onclick=()=>{$('req').value='Build a modern website quickly for my clothing store. It should have a contact form. I will send the photos.'};
+$('go').onclick=async()=>{
+  $('err').textContent='';$('busy').textContent='Reviewing...';$('go').disabled=true;
+  try{
+    const r=await fetch('/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:$('req').value})});
+    const d=await r.json();
+    if(!r.ok){$('err').textContent=d.error||'Something went wrong. Try again.';return}
+    $('orig').textContent=$('req').value.trim();$('orig').style.whiteSpace='pre-wrap';
+    const rv=$('review');rv.textContent='';
+    if(!d.ai_ok)rv.append(el('p','note','The AI service did not respond, so only vague words were flagged. Try again in a minute.'));
+    d.items.forEach(i=>add(rv,i.label,i.point,i.quote));
+    d.missing.forEach(m=>add(rv,'Missing',m.topic,'',"Not stated in the request"));
+    if(!d.items.length&&!d.missing.length)rv.append(el('p','note','Nothing to show.'));
+    $('brief').value=d.brief;$('check').value=d.checklist;$('qs').value=d.questions;$('out').hidden=false;
+    $('out').scrollIntoView({behavior:'smooth'});
+  }catch(e){$('err').textContent='Could not reach the server. Check your connection and try again.'}
+  finally{$('busy').textContent='';$('go').disabled=false}
+};
+document.querySelectorAll('[data-copy]').forEach(b=>b.onclick=async()=>{
+  const t=$({brief:'brief',check:'check',qs:'qs'}[b.dataset.copy]);const old=b.textContent;
+  try{await navigator.clipboard.writeText(t.value)}catch(e){t.select();document.execCommand('copy')}
+  b.textContent='Copied';setTimeout(()=>b.textContent=old,1500)});
+</script>
+</body>
+</html>
