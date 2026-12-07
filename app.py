@@ -2,7 +2,7 @@ import os, re, json, requests
 from flask import Flask, request, jsonify, render_template
 
 app = Flask(__name__)
-URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
 MAX_LEN = 3000
 VAGUE = ["modern", "simple", "asap", "quickly", "quick", "fast", "soon", "urgent", "user-friendly",
          "attractive", "clean", "professional", "beautiful", "easy", "nice", "creative", "unique", "smooth"]
@@ -46,7 +46,8 @@ def call_ai(text):
             r = requests.post(URL, headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"]}, json=body, timeout=45)
             r.raise_for_status()
             return json.loads(r.json()["candidates"][0]["content"]["parts"][0]["text"])
-        except Exception:
+        except Exception as e:
+            print("AI ERROR:", e, getattr(getattr(e, "response", None), "text", ""))
             continue
     return None
 
