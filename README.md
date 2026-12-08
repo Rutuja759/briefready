@@ -1,5 +1,5 @@
 # BriefReady (Team ClarityCraft)
-
+**Live demo:** https://briefready-2-4oph.onrender.com
 Paste a client's project request. BriefReady labels each point Confirmed, Unclear or Missing, quotes the client's exact words, and builds an editable brief, checklist and questions for the client. Details that are not confirmed are marked "To be confirmed".
 
 **Tech:** Python Flask, HTML/CSS/JS, Google Gemini API (gemini-3.5-flash-lite).
