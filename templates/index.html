@@ -27,12 +27,22 @@ button.alt{background:transparent;color:var(--accent)}
 .quote{color:var(--muted);font-style:italic;display:block}
 #err{color:var(--miss);margin-top:8px}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.help{margin:12px 0;border:1px solid var(--accent);border-radius:8px;background:var(--card)}
+.help summary{cursor:pointer;padding:10px 14px;font-weight:600;color:var(--accent)}
+.help .body{padding:0 14px 12px}
+.sum{font-weight:600;margin:0 0 8px}
+.grp h3{font-size:1rem;margin:12px 0 4px}
 </style>
 </head>
 <body>
 <main>
 <h1>BriefReady</h1>
 <p class="sub">Paste a client's project request. See what is confirmed, what is unclear and what is missing, then edit the draft brief and copy the questions.</p>
+
+<details class="help" id="help" open><summary>How does BriefReady work?</summary><div class="body">
+<p>Clients often send unclear messages like "Build a modern website quickly". BriefReady shows what is clear, vague and missing, and writes questions to send back.</p>
+<ol><li>Paste the client's message, or tap Use an example.</li><li>Tap Review request.</li><li>Read the three sections: Confirmed (clearly said), Unclear (vague, needs a question), Missing (not mentioned).</li><li>Edit the draft, copy the questions and send them.</li></ol>
+</div></details>
 <div class="card">
 <label for="req"><b>Client request</b></label>
 <textarea id="req" maxlength="{{ max_len }}" placeholder='Example: "Build a modern website quickly for my clothing store"'></textarea>
@@ -60,19 +70,27 @@ function add(parent,label,point,quote,extra){
   if(quote)d.append(el('span','quote','Quote: "'+quote+'"'));
   if(extra)d.append(el('span','quote',extra));parent.append(d)}
 $('ex').onclick=()=>{$('req').value='Build a modern website quickly for my clothing store. It should have a contact form. I will send the photos.'};
+function render(d,text){
+  $('orig').textContent=text;$('orig').style.whiteSpace='pre-wrap';
+  const rv=$('review');rv.textContent='';
+  if(!d.ai_ok)rv.append(el('p','note','The AI service did not respond, so only vague words were flagged. Try again in a minute.'));
+  const conf=d.items.filter(i=>i.label==='Confirmed'),unc=d.items.filter(i=>i.label==='Unclear');
+  rv.append(el('p','sum',conf.length+' Confirmed | '+unc.length+' Unclear | '+d.missing.length+' Missing'));
+  [['Confirmed',conf],['Unclear',unc]].forEach(([l,a])=>{
+    const g=el('div','grp');g.append(el('h3','',l+' ('+a.length+')'));
+    if(!a.length)g.append(el('p','note','None'));
+    a.forEach(i=>add(g,l,i.point,i.quote,''));rv.append(g)});
+  const g=el('div','grp');g.append(el('h3','','Missing ('+d.missing.length+')'));
+  if(!d.missing.length)g.append(el('p','note','None'));
+  d.missing.forEach(m=>add(g,'Missing',m.topic,'','Not stated in the request'));rv.append(g);
+  $('brief').value=d.brief;$('check').value=d.checklist;$('qs').value=d.questions;$('out').hidden=false}
 $('go').onclick=async()=>{
   $('err').textContent='';$('busy').textContent='Reviewing...';$('go').disabled=true;
   try{
     const r=await fetch('/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:$('req').value})});
     const d=await r.json();
     if(!r.ok){$('err').textContent=d.error||'Something went wrong. Try again.';return}
-    $('orig').textContent=$('req').value.trim();$('orig').style.whiteSpace='pre-wrap';
-    const rv=$('review');rv.textContent='';
-    if(!d.ai_ok)rv.append(el('p','note','The AI service did not respond, so only vague words were flagged. Try again in a minute.'));
-    d.items.forEach(i=>add(rv,i.label,i.point,i.quote));
-    d.missing.forEach(m=>add(rv,'Missing',m.topic,'',"Not stated in the request"));
-    if(!d.items.length&&!d.missing.length)rv.append(el('p','note','Nothing to show.'));
-    $('brief').value=d.brief;$('check').value=d.checklist;$('qs').value=d.questions;$('out').hidden=false;
+  render(d,$('req').value.trim());$('help').open=false;
     $('out').scrollIntoView({behavior:'smooth'});
   }catch(e){$('err').textContent='Could not reach the server. Check your connection and try again.'}
   finally{$('busy').textContent='';$('go').disabled=false}
