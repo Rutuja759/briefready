@@ -108,5 +108,76 @@ def analyze():
                    questions=questions, ai_ok=data is not None)
 
 
+ANS = {"type": "OBJECT", "properties": {"answers": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
+    "id": {"type": "INTEGER"}, "point": S, "category": S, "quote": S},
+    "required": ["id", "point", "category", "quote"]}}}, "required": ["answers"]}
+SYS2 = """A client replied to questions about a project request. You get numbered open points and the reply.
+Return "answers" only for open points the reply clearly settles. Never guess or assume.
+For each: the point id, a short "point" stating the decision, a "category" (deliverable, feature, constraint, date,
+responsibility or other) and "quote": an EXACT copy of words from the reply. Skip points the reply does not answer."""
+
+
+def call_json(system, prompt, schema):
+    if os.environ.get("MOCK"):  # offline testing only
+        return {"answers": [{"id": 0, "point": "Style is minimal", "category": "other", "quote": "minimal"},
+                            {"id": 1, "point": "Made up", "category": "date", "quote": "not in reply"}]}
+    body = {"systemInstruction": {"parts": [{"text": system}]}, "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {"responseMimeType": "application/json", "responseSchema": schema, "temperature": 0}}
+    for _ in range(2):
+        try:
+            r = requests.post(URL, headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"]}, json=body, timeout=45)
+            r.raise_for_status()
+            return json.loads(r.json()["candidates"][0]["content"]["parts"][0]["text"])
+        except Exception as e:
+            print("AI ERROR:", e, getattr(getattr(e, "response", None), "text", ""))
+    return None
+
+
+def clean_item(i):
+    c = {k: str(i.get(k) or "") for k in ("label", "category", "point", "quote", "question")}
+    c["from_reply"] = bool(i.get("from_reply"))
+    return c
+
+
+@app.route("/update", methods=["POST"])
+def update():
+    d = request.get_json(silent=True) or {}
+    text, reply = (d.get("request") or "").strip(), (d.get("reply") or "").strip()
+    raw_i, raw_m = d.get("items") or [], d.get("missing") or []
+    if not text or not reply or len(text) > MAX_LEN or len(reply) > MAX_LEN or len(raw_i) > 50 or len(raw_m) > 50:
+        return jsonify(error=f"Paste a reply of up to {MAX_LEN} characters."), 400
+    items = [clean_item(i) for i in raw_i if isinstance(i, dict)]
+    missing = [{"topic": str(m.get("topic") or ""), "question": str(m.get("question") or ""),
+                "priority": m["priority"] if isinstance(m.get("priority"), int) else 3}
+               for m in raw_m if isinstance(m, dict)]
+    open_pts = [i for i in items if i["label"] == "Unclear"] + missing
+    idx = {id(p): n for n, p in enumerate(open_pts)}
+    listing = "\n".join(f"{n}. {p.get('point') or p.get('topic')}" for n, p in enumerate(open_pts))
+    data = call_json(SYS2, f"Open points:\n{listing}\n\nClient reply:\n{reply}", ANS)
+    if data is None:
+        return jsonify(error="The AI service did not respond. Try again in a minute."), 502
+    done = {}
+    for a in data.get("answers", []):
+        q = (a.get("quote") or "").strip()
+        # quote check: an answer counts only if its quote really appears in the client's reply
+        if isinstance(a.get("id"), int) and 0 <= a["id"] < len(open_pts) and q and norm(q) in norm(reply):
+            done[a["id"]] = a
+
+    def confirmed(a, fallback):
+        return {"label": "Confirmed", "category": a.get("category") or "other", "point": a.get("point") or fallback,
+                "quote": a["quote"].strip(), "question": "", "from_reply": True}
+    out_items, out_missing = [], []
+    for i in items:
+        n = idx.get(id(i))
+        out_items.append(confirmed(done[n], i["point"]) if n in done else i)
+    for m in missing:
+        n = idx.get(id(m))
+        if n in done:
+            out_items.append(confirmed(done[n], m["topic"]))
+        else:
+            out_missing.append(m)
+    brief, checklist, questions = make_outputs(text, out_items, out_missing)
+    return jsonify(items=out_items, missing=out_missing, brief=brief, checklist=checklist,
+                   questions=questions, ai_ok=True, resolved=len(done))
 if __name__ == "__main__":
     app.run(debug=True)
