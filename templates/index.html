@@ -33,6 +33,8 @@ button.alt{background:transparent;color:var(--accent)}
 .sum{font-weight:600;margin:0 0 8px}
 .grp h3{font-size:1rem;margin:12px 0 4px}
 #err2{color:var(--miss);margin-top:8px}
+#pv{display:none}
+@media print{main>*:not(#pv){display:none!important}#pv{display:block;white-space:pre-wrap;font:12pt/1.4 system-ui,sans-serif;color:#000}}
 </style>
 </head>
 <body>
@@ -63,7 +65,9 @@ button.alt{background:transparent;color:var(--accent)}
 <div class="card"><h2>Deliverables checklist (editable)</h2><textarea id="check"></textarea><div class="row"><button data-copy="check">Copy checklist</button></div></div>
 <div class="card"><h2>Questions for the client (editable)</h2><textarea id="qs"></textarea><div class="row"><button data-copy="qs">Copy questions</button></div></div>
 </div>
+<div class="card" style="margin-top:16px"><h2>Export</h2><div class="row"><button id="dl">Download brief (.md)</button><button class="alt" id="pr">Print or save as PDF</button></div></div>
 </div>
+<pre id="pv"></pre>
 </main>
 <script>
 const $=id=>document.getElementById(id);
@@ -116,6 +120,13 @@ document.querySelectorAll('[data-copy]').forEach(b=>b.onclick=async()=>{
   const t=$({brief:'brief',check:'check',qs:'qs'}[b.dataset.copy]);const old=b.textContent;
   try{await navigator.clipboard.writeText(t.value)}catch(e){t.select();document.execCommand('copy')}
   b.textContent='Copied';setTimeout(()=>b.textContent=old,1500)});
+function mdText(){
+  if(!state)return'';
+  const L=l=>state.items.filter(i=>i.label===l).map(i=>'- '+i.point+(i.quote?' (quote: "'+i.quote+'")':'')).join('\n')||'- None';
+  return '# Project brief\n\nDate: '+new Date().toISOString().slice(0,10)+'\n\n## Original request\n\n> '+state.text.replace(/\n/g,'\n> ')+'\n\n## Confirmed\n\n'+L('Confirmed')+'\n\n## Unclear\n\n'+L('Unclear')+'\n\n## Missing\n\n'+(state.missing.map(m=>'- '+m.topic).join('\n')||'- None')+'\n\n## Draft brief\n\n'+$('brief').value+'\n\n## Deliverables checklist\n\n'+$('check').value+'\n\n## Questions for the client\n\n'+$('qs').value+'\n'}
+$('dl').onclick=()=>{const b=new Blob([mdText()],{type:'text/markdown'}),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='brief-'+new Date().toISOString().slice(0,10)+'.md';a.click();URL.revokeObjectURL(a.href)};
+$('pr').onclick=()=>window.print();
+window.onbeforeprint=()=>{$('pv').textContent=mdText()};
 </script>
 </body>
 </html>
