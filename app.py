@@ -114,7 +114,7 @@ ANS = {"type": "OBJECT", "properties": {"answers": {"type": "ARRAY", "items": {"
 SYS2 = """A client replied to questions about a project request. You get numbered open points and the reply.
 Return "answers" only for open points the reply clearly settles. Never guess or assume.
 For each: the point id, a short "point" stating the decision, a "category" (deliverable, feature, constraint, date,
-responsibility or other) and "quote": an EXACT copy of words from the reply. Skip points the reply does not answer."""
+responsibility or other) and "quote": an EXACT copy of words from the reply. Skip points the reply does not answer.If one statement settles several open points, return one answer for each of those points, using the same quote."""
 
 
 def call_json(system, prompt, schema):
