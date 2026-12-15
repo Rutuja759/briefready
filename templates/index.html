@@ -32,11 +32,13 @@ button.alt{background:transparent;color:var(--accent)}
 .help .body{padding:0 14px 12px}
 .sum{font-weight:600;margin:0 0 8px}
 .grp h3{font-size:1rem;margin:12px 0 4px}
+#err2{color:var(--miss);margin-top:8px}
 </style>
 </head>
 <body>
 <main>
 <h1>BriefReady</h1>
+
 <p class="sub">Paste a client's project request. See what is confirmed, what is unclear and what is missing, then edit the draft brief and copy the questions.</p>
 
 <details class="help" id="help" open><summary>How does BriefReady work?</summary><div class="body">
@@ -55,6 +57,7 @@ button.alt{background:transparent;color:var(--accent)}
 <div class="card"><h2>Original request</h2><div id="orig"></div></div>
 <div class="card"><h2>Review</h2><div id="review"></div></div>
 </div>
+<div class="card" style="margin-top:16px"><h2>Client's reply</h2><p class="note">Paste the client's answers. Answered points move to Confirmed, each with a quote from the reply. Anything not answered stays open.</p><textarea id="reply" maxlength="3000"></textarea><div class="row"><button id="upd">Update with reply</button><span id="busy2" class="note"></span></div><div id="err2" role="alert"></div></div>
 <div class="card" style="margin-top:16px"><h2>Draft brief (editable)</h2><textarea id="brief" style="min-height:260px"></textarea><div class="row"><button data-copy="brief">Copy brief</button></div></div>
 <div class="grid">
 <div class="card"><h2>Deliverables checklist (editable)</h2><textarea id="check"></textarea><div class="row"><button data-copy="check">Copy checklist</button></div></div>
@@ -70,6 +73,7 @@ function add(parent,label,point,quote,extra){
   if(quote)d.append(el('span','quote','Quote: "'+quote+'"'));
   if(extra)d.append(el('span','quote',extra));parent.append(d)}
 $('ex').onclick=()=>{$('req').value='Build a modern website quickly for my clothing store. It should have a contact form. I will send the photos.'};
+let state=null;
 function render(d,text){
   $('orig').textContent=text;$('orig').style.whiteSpace='pre-wrap';
   const rv=$('review');rv.textContent='';
@@ -79,7 +83,7 @@ function render(d,text){
   [['Confirmed',conf],['Unclear',unc]].forEach(([l,a])=>{
     const g=el('div','grp');g.append(el('h3','',l+' ('+a.length+')'));
     if(!a.length)g.append(el('p','note','None'));
-    a.forEach(i=>add(g,l,i.point,i.quote,''));rv.append(g)});
+a.forEach(i=>add(g,l,i.point,i.quote,i.from_reply?"Answered in the client's reply":''));rv.append(g)});
   const g=el('div','grp');g.append(el('h3','','Missing ('+d.missing.length+')'));
   if(!d.missing.length)g.append(el('p','note','None'));
   d.missing.forEach(m=>add(g,'Missing',m.topic,'','Not stated in the request'));rv.append(g);
@@ -90,10 +94,23 @@ $('go').onclick=async()=>{
     const r=await fetch('/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:$('req').value})});
     const d=await r.json();
     if(!r.ok){$('err').textContent=d.error||'Something went wrong. Try again.';return}
-  render(d,$('req').value.trim());$('help').open=false;
+    state=d;state.text=$('req').value.trim();render(d,state.text);$('help').open=false; 
     $('out').scrollIntoView({behavior:'smooth'});
   }catch(e){$('err').textContent='Could not reach the server. Check your connection and try again.'}
   finally{$('busy').textContent='';$('go').disabled=false}
+};
+$('upd').onclick=async()=>{
+  $('err2').textContent='';$('busy2').textContent='';const reply=$('reply').value.trim();
+  if(!state)return;if(!reply){$('err2').textContent="Paste the client's reply first.";return}
+  $('busy2').textContent='Updating...';$('upd').disabled=true;
+  try{
+    const r=await fetch('/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({request:state.text,reply,items:state.items,missing:state.missing})});
+    const d=await r.json();
+    if(!r.ok){$('busy2').textContent='';$('err2').textContent=d.error||'Something went wrong. Try again.';return}
+    d.text=state.text;state=d;render(d,state.text);
+    $('busy2').textContent=d.resolved+' point(s) moved to Confirmed.';
+  }catch(e){$('busy2').textContent='';$('err2').textContent='Could not reach the server. Check your connection and try again.'}
+  finally{$('upd').disabled=false}
 };
 document.querySelectorAll('[data-copy]').forEach(b=>b.onclick=async()=>{
   const t=$({brief:'brief',check:'check',qs:'qs'}[b.dataset.copy]);const old=b.textContent;
